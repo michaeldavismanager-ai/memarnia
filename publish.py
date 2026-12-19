@@ -1,5 +1,5 @@
 """Build a bounded static feed from separate, writable working state."""
-import os,sys,json,shutil,sqlite3,hashlib,subprocess,time
+import re,os,sys,json,shutil,sqlite3,hashlib,subprocess,time
 from pathlib import Path
 from contextlib import closing
 ROOT=Path(__file__).resolve().parent
@@ -12,6 +12,22 @@ def initialize():
     if not (STATE/'feed.db').is_file():
         shutil.copytree(ROOT/'seed',STATE,dirs_exist_ok=True)
     os.chdir(STATE)
+
+def originals():
+    import app,clips
+    from datetime import datetime,timezone
+    for path in sorted((ROOT/'shorts').glob('*.mp4')):
+        code=path.stem
+        if path.is_symlink() or not re.fullmatch('[A-Za-z0-9_-]{11}',code):continue
+        url='https://www.youtube.com/shorts/'+code
+        with closing(app.db()) as c:
+            old=c.execute('SELECT caption,published FROM posts WHERE url=?',(url,)).fetchone()
+        title,stamp=old if old else ('Українські Shorts',datetime.now(timezone.utc).isoformat())
+        caption=path.with_suffix('.txt')
+        if caption.is_file() and not caption.is_symlink():
+            title=caption.read_text(encoding='utf8').strip()[:300] or title
+        try:clips.cache(app.db,'youtube',(code,url,None,title,stamp),seed=path)
+        except Exception as exc:print('::warning::Original '+code+' skipped: '+type(exc).__name__)
 
 def collect(only_youtube=False):
     # Finish cleanly even if a single provider fails.
@@ -59,6 +75,8 @@ def publish():
     clips=[p for p in posts if p['source']=='youtube']
     if 'youtube' in app.state:
         status=app.state['youtube']
+        if isinstance(status['status'],dict) and status['status'].get('paused'):
+            print('::warning::YouTube downloads paused for this run: '+status['status']['paused'])
         report=['## YouTube Shorts', '', 'Результат збору `'+json.dumps(status,ensure_ascii=False)+'`', '', 'Роликів у зібраній стрічці — '+str(len(clips))]
         if not clips:
             print('::warning::No real YouTube Shorts in this build. See the job summary.')
@@ -83,6 +101,7 @@ def publish():
 
 if __name__=='__main__':
     initialize()
+    originals()
     if '--youtube' in sys.argv:collect(True)
     elif '--refresh' in sys.argv:collect()
     publish()

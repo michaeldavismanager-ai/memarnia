@@ -160,6 +160,8 @@ def jobs(db):
                 except Exception as e:
                     failed+=1
                     logging.warning('Unavailable %s: %s',kind,type(e).__name__)
+                    if kind=='youtube' and str(e) in ('verification required','login required','rate limited'):
+                        return {'matched':found,'imported':count,'unavailable':failed,'paused':str(e)}
         except requests.HTTPError as e:
             return 'http_'+str(e.response.status_code)
         print(label,'imported',count,flush=True)
