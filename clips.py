@@ -2,7 +2,8 @@
 import json,os,re,subprocess,sys,tempfile,shutil
 from pathlib import Path
 from contextlib import closing
-import hashlib, logging, threading
+import hashlib, logging, threading, io, requests
+from PIL import Image, ImageOps
 ENCODER=threading.Semaphore(1)
 
 LIMIT=36*1024*1024
@@ -37,25 +38,44 @@ def prepare(src,folder):
     run(base+[str(path),'-f','null','-'],90)
     return v['width'],v['height'],duration
 
+def embed_cover(code,folder):
+    # Require a public, embeddable video and an actual thumbnail.
+    r=requests.get('https://www.youtube.com/oembed',params={'url':'https://www.youtube.com/watch?v='+code,'format':'json'},timeout=12)
+    r.raise_for_status()
+    meta=r.json()
+    if meta.get('type')!='video' or '/embed/'+code not in meta.get('html',''):raise ValueError('Embed unavailable')
+    r=requests.get(f'https://i.ytimg.com/vi/{code}/hqdefault.jpg',timeout=12)
+    r.raise_for_status()
+    image=Image.open(io.BytesIO(r.content)).convert('RGB')
+    if image.width<320:raise ValueError('Thumbnail unavailable')
+    ImageOps.fit(image,(270,480)).save(folder/'cover.webp',quality=88)
+    return 270,480,None
+
 def cache(db,kind,item,seed=None):
     code,url,_,text,date=item
     key=hashlib.sha256((kind+':'+code).encode()).hexdigest()[:24]
     if not re.fullmatch('[a-zA-Z0-9_-]{11,20}',code):return False
     with closing(db()) as c:
         prior=c.execute('SELECT hidden,duration FROM posts WHERE id=?',(key,)).fetchone()
+        if prior and kind=='youtube' and prior[1] is None and (ROOT/(key+'.webp')).exists():return False
         if prior and (prior[0] or prior[1] and (ROOT/(key+'.mp4')).exists()):return False
     if shutil.disk_usage(ROOT).free<int(os.getenv('DISK_RESERVE_MB','2048'))*1024*1024:raise OSError('insufficient disk')
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         folder=Path(tmp)
         src=folder/'input.mp4'
-        if seed:shutil.copyfile(seed,src)
-        else:extract(url,src)
-        with ENCODER:w,h,duration=prepare(src,folder)
+        try:
+            if seed:shutil.copyfile(seed,src)
+            else:extract(url,src)
+            with ENCODER:w,h,duration=prepare(src,folder)
+        except (subprocess.SubprocessError,FileNotFoundError,ValueError):
+            if kind!='youtube' or seed:raise
+            w,h,duration=embed_cover(code,folder)
+            print('YouTube oEmbed verified',code,flush=True)
         with closing(db()) as c:
             c.execute('BEGIN IMMEDIATE')
             if c.execute('SELECT 1 FROM posts WHERE id=? AND hidden=1',(key,)).fetchone():return False
             os.replace(folder/'cover.webp',ROOT/(key+'.webp'))
-            os.replace(folder/'ready.mp4',ROOT/(key+'.mp4'))
+            if duration:os.replace(folder/'ready.mp4',ROOT/(key+'.mp4'))
             c.execute('''INSERT INTO posts(id,url,source,published,caption,reactions,w,h,duration)
                          VALUES(?,?,?,?,?,0,?,?,?) ON CONFLICT(id) DO UPDATE SET
                          duration=excluded.duration,w=excluded.w,h=excluded.h,caption=excluded.caption''',
