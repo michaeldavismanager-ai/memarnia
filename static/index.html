@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="uk">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Мемарня — українські меми</title>
+<link rel="icon" href="static/logo.svg">
+<link rel="stylesheet" href="static/app.css">
+<header><div class="wrap">
+<a href="./" class="brand"><img src="static/logo.svg" alt="">Мемарня</a>
+<label><i data-i="search"></i><input id="query" type="search" placeholder="Пошук мемів..." aria-label="Пошук мемів"></label>
+<button id="saved"><i data-i="bookmark"></i> <span>Збережені</span></button>
+<button id="theme" title="Змінити тему"><i data-i="moon"></i></button>
+</div></header>
+<main class="wrap">
+<section id="hero"><h1>Українські меми</h1><p>Найкращі меми з різних джерел в одній стрічці</p>
+<button id="random"><i data-i="shuffle"></i>Випадковий мем</button></section>
+<nav>
+<div id="sort"><button><i data-i="flame"></i>Популярні</button><button class="active"><i data-i="clock-3"></i>Нові</button></div>
+<div id="types"><button class="active">Усі</button><button>Фото</button><button>Відео</button></div>
+<div class="select"><select id="source" aria-label="Джерело"><option value="">Усі джерела</option></select><i data-i="chevron-down"></i></div>
+<div id="views"><button class="active" title="Сітка"><i data-i="layout-grid"></i></button><button title="Список"><i data-i="rows-2"></i></button></div>
+</nav>
+<div id="grid"></div><div id="message">Завантаження…</div>
+</main>
+<dialog id="viewer"></dialog>
+<div id="toast" role="status"></div>
+<script src="static/app.js"></script>
+</html>
