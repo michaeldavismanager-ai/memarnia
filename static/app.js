@@ -37,14 +37,9 @@ function actions(p){
  return '<footer data-id="'+p.id+'"><button class="like '+(p.liked?'on':'')+'" title="Подобається">'+icon('heart')+p.score+'</button><button class="save '+(bookmarks.has(p.id)?'on':'')+'" title="Зберегти">'+icon('bookmark')+'</button><button class="share" title="Поділитися">'+icon('send')+'</button></footer>'
 }
 function columns(){return single?1:innerWidth<700?2:innerWidth<1000?3:4}
-const embedded=p=>p.source==='youtube'&&p.duration===null&&/^https:\/\/www\.youtube\.com\/shorts\/[a-zA-Z0-9_-]{11}$/.test(p.url)
-const isVideo=p=>p.duration>0||embedded(p)
+const isVideo=p=>p.duration>0
 const socialPost=p=>['tiktok','instagram','youtube'].includes(p.source)
 function player(p,play){
- if(embedded(p)){
-  const code=p.url.slice(-11)
-  return '<iframe class="short" title="YouTube Shorts" allowfullscreen allow="autoplay; fullscreen; encrypted-media; picture-in-picture" referrerpolicy="strict-origin-when-cross-origin" src="https://www.youtube-nocookie.com/embed/'+code+'?playsinline=1&amp;autoplay='+(play?1:0)+'"></iframe><a target="_blank" rel="noopener" class="ytlink" href="'+p.url+'">Відкрити на YouTube ↗</a>'
- }
  if(!isVideo(p))return '<img alt="Мем" src="media/'+p.id+'.webp">'
  return '<video controls playsinline preload="metadata" '+(play?'autoplay':'')+' poster="media/'+p.id+'.webp" src="media/'+p.id+'.mp4"></video>'
 }
@@ -66,11 +61,11 @@ function render(){
   const lane=lanes.reduce((a,b)=>a.total<=b.total?a:b)
   const d=p.duration
   const badge=socialPost(p)?'<span class="platform">'+sources[p.source]+'</span>':''
-  lane.html+='<article><button class="pic" data-id="'+p.id+'"><img loading="lazy" alt="Мем від '+sources[p.source]+'" width="'+p.w+'" height="'+p.h+'" src="media/'+p.id+'.webp">'+badge+(embedded(p)?'<span class="play">▶</span>':'')+(d?'<span class="play">▶</span><time>'+Math.floor(d/60)+':'+String(d%60).padStart(2,'0')+'</time>':'')+'</button>'+actions(p)+'</article>'
+  lane.html+='<article><button class="pic" data-id="'+p.id+'"><img loading="lazy" alt="Мем від '+sources[p.source]+'" width="'+p.w+'" height="'+p.h+'" src="media/'+p.id+'.webp">'+badge+(d?'<span class="play">▶</span><time>'+Math.floor(d/60)+':'+String(d%60).padStart(2,'0')+'</time>':'')+'</button>'+actions(p)+'</article>'
   lane.total+=p.h/p.w+.24
  }
  grid.innerHTML=lanes.map(l=>'<div>'+l.html+'</div>').join('')
- $('#message').textContent=list.length?'':onlySaved?'Немає збережених мемів за цими умовами':$('#source').value==='youtube'?'Поки немає нових Shorts. Перевірте інші джерела.':'Мемів не знайдено'
+ $('#message').textContent=list.length?'':onlySaved?'Немає збережених мемів за цими умовами':$('#source').value==='youtube'?'Поки немає завантажених Shorts. Спробуйте інше джерело.':'Мемів не знайдено'
  $('#random').disabled=!list.length
  icons()
 }
@@ -143,7 +138,7 @@ function follow(){
 }
 window.onhashchange=follow
 function updateFeed(){return fetch('feed.json',{cache:'no-cache'}).then(r=>r.json()).then(data=>{
- items=data.posts.map(p=>({...p,liked:liked.has(p.id),score:p.score+Number(liked.has(p.id))}));sources=data.sources
+ items=data.posts.filter(p=>p.source!=='youtube'||p.duration>0).map(p=>({...p,liked:liked.has(p.id),score:p.score+Number(liked.has(p.id))}));sources=data.sources
  if($('#source').options.length===1)Object.entries(sources).forEach(([id,name])=>$('#source').add(new Option(name,id)))
  render();if(!modal.open)follow()
 }).catch(()=>$('#message').textContent='Не вдалося завантажити стрічку. Оновіть сторінку.')

@@ -37,7 +37,7 @@ def publish():
     total=0
     with closing(sqlite3.connect('feed.db')) as db:
         db.row_factory=sqlite3.Row
-        for row in db.execute("SELECT id,url,source,published,caption,reactions as score,w,h,duration FROM posts WHERE hidden=0 AND (duration IS NOT NULL OR source='youtube') ORDER BY published DESC,url DESC"):
+        for row in db.execute("SELECT id,url,source,published,caption,reactions as score,w,h,duration FROM posts WHERE hidden=0 AND duration IS NOT NULL AND (source!='youtube' OR duration>0) ORDER BY published DESC,url DESC"):
             names=[row['id']+'.webp']
             if row['duration']:names.append(row['id']+'.mp4')
             files=[STATE/'media'/name for name in names]
@@ -63,9 +63,6 @@ def publish():
         if not clips:
             print('::warning::No real YouTube Shorts in this build. See the job summary.')
         for clip in clips[:5]:
-            if clip['duration'] is None:
-                report.append('- '+clip['url']+' — плеєр YouTube, без локального MP4')
-                continue
             video=media/(clip['id']+'.mp4')
             subprocess.run(['ffmpeg','-nostdin','-loglevel','error','-xerror','-i',str(video),'-t','2','-f','null','-'],check=True,timeout=30)
             report.append('- '+clip['url']+' ('+str(clip['duration'])+' с) — декодування перевірено')

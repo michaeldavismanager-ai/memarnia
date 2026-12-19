@@ -73,5 +73,3 @@ nav{font-size:13px;margin:14px 0;gap:9px}#views{margin-left:auto;order:2}#types{
 .platform{position:absolute;top:10px;left:10px;color:white;background:#151721d6;backdrop-filter:blur(5px);font-size:12px;font-weight:700;padding:6px 10px;border-radius:8px}
 .retry{margin:24px auto;color:var(--blue)}
 @media(max-width:620px){.platform{font-size:10px;top:6px;left:6px;padding:5px 7px}}
-iframe.short{display:block;margin:auto;border:0;background:#111;aspect-ratio:9/16;width:min(100%,33dvh);height:auto}
-.ytlink{justify-content:center;padding:9px 0;color:var(--blue);font-size:13px}

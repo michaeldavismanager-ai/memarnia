@@ -21,14 +21,13 @@ with sync_playwright() as pw:
         key=card.get_attribute('data-id')
         card.click()
         verdict='no playback confirmed'
+        frame=None
         try:
-            page.wait_for_selector('dialog video, dialog iframe')
-            if page.locator('dialog iframe').count():
-                frame=page.locator('dialog iframe').element_handle().content_frame()
-            else:
-                frame=page.main_frame
-            frame.wait_for_selector('video',state='attached')
-            video=frame.locator('video').first
+            page.wait_for_selector('dialog video')
+            frame=page.main_frame
+            video=page.locator('dialog video')
+            src=video.evaluate('v=>v.src')
+            assert src==site+'media/'+key+'.mp4' and not page.locator('iframe').count()
             video.evaluate('v=>{v.muted=true; v.play().catch(()=>{})}')
             start=video.evaluate('v=>v.currentTime')
             frame.wait_for_function('''start=>{

@@ -107,8 +107,16 @@ def short(code):
     stamp=date[1] if date else b.select_one('meta[itemprop="datePublished"]')['content']
     return dict(id=code,title=title,date=stamp,isShort=True)
 
-def youtube():
+def youtube(db=None):
     seen=set()
+    if db is not None:
+        from contextlib import closing
+        with closing(db()) as c:
+            pending=c.execute("SELECT url,caption,published FROM posts WHERE source='youtube' AND duration IS NULL AND hidden=0 ORDER BY published DESC LIMIT 8").fetchall()
+        for url,title,date in pending:
+            code=url.rsplit('/',1)[-1]
+            seen.add(code)
+            yield 'youtube',dict(id=code,title=title,date=date,isShort=True)
     for term in ['українські меми #shorts','український гумор #shorts']:
         r=requests.get('https://www.youtube.com/results',params={'search_query':term,'hl':'uk','gl':'UA'},timeout=12)
         r.raise_for_status()
@@ -157,4 +165,4 @@ def jobs(db):
         print(label,'imported',count,flush=True)
         return {'matched':found,'imported':count,'unavailable':failed}
     return {name:lambda pair=(name,source):collect(pair) for name,source in
-            [('editorial',editorial),('youtube',youtube),('creators',creators)]}
+            [('editorial',editorial),('youtube',lambda:youtube(db)),('creators',creators)]}

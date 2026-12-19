@@ -2,8 +2,7 @@
 import json,os,re,subprocess,sys,tempfile,shutil
 from pathlib import Path
 from contextlib import closing
-import hashlib, logging, threading, io, requests
-from PIL import Image, ImageOps
+import hashlib, logging, threading
 ENCODER=threading.Semaphore(1)
 
 LIMIT=36*1024*1024
@@ -15,7 +14,22 @@ def extract(url,dest=None):
     args=[sys.executable,'-m','yt_dlp','--ignore-config','--js-runtimes','node','--no-cache-dir','--compat-options','no-certifi','--no-warnings','--socket-timeout','12','--retries','0','--extractor-retries','0']
     if dest is None:
         return json.loads(run(args+['--flat-playlist','--playlist-end','8','-J',url],65))['entries']
-    run(args+['--no-playlist','--max-filesize',str(LIMIT),'--no-progress','--match-filters','duration <=? 180','-f','best[ext=mp4][height<=1280]/best[ext=mp4]','-o',str(dest),url],100)
+    formats='best[ext=mp4][height<=1280]/best[ext=mp4]'
+    if url.startswith('https://www.youtube.com/shorts/'):
+        formats='bv[ext=mp4][height<=1280]+ba[ext=m4a]/'+formats
+    result=subprocess.run(args+['--no-playlist','--max-filesize',str(LIMIT),'--no-progress',
+        '--match-filters','duration <=? 180','--merge-output-format','mp4','-f',formats,
+        '-o',str(dest),url],capture_output=True,timeout=110)
+    if result.returncode or not dest.is_file():
+        error=result.stderr.decode('utf8','replace').lower()
+        # Avoid exposing signed URLs, request parameters or third-party output.
+        categories=[('not a bot','verification required'),('sign in','login required'),
+                    ('http error 403','HTTP 403'),('http error 429','rate limited'),
+                    ('requested format','no suitable format'),('video unavailable','unavailable'),
+                    ('file is larger','size limit'),('timed out','timeout')]
+        reason=next((msg for part,msg in categories if part in error),'no valid MP4')
+        logging.warning('Media request declined: %s',reason)
+        raise ValueError(reason)
 
 def probe(file):
     return json.loads(run(['ffprobe','-v','error','-protocol_whitelist','file','-f','mov','-show_entries','stream=codec_name,codec_type,width,height:format=duration',str(file),'-of','json'],12))
@@ -38,44 +52,25 @@ def prepare(src,folder):
     run(base+[str(path),'-f','null','-'],90)
     return v['width'],v['height'],duration
 
-def embed_cover(code,folder):
-    # Require a public, embeddable video and an actual thumbnail.
-    r=requests.get('https://www.youtube.com/oembed',params={'url':'https://www.youtube.com/watch?v='+code,'format':'json'},timeout=12)
-    r.raise_for_status()
-    meta=r.json()
-    if meta.get('type')!='video' or '/embed/'+code not in meta.get('html',''):raise ValueError('Embed unavailable')
-    r=requests.get(f'https://i.ytimg.com/vi/{code}/hqdefault.jpg',timeout=12)
-    r.raise_for_status()
-    image=Image.open(io.BytesIO(r.content)).convert('RGB')
-    if image.width<320:raise ValueError('Thumbnail unavailable')
-    ImageOps.fit(image,(270,480)).save(folder/'cover.webp',quality=88)
-    return 270,480,None
-
 def cache(db,kind,item,seed=None):
     code,url,_,text,date=item
     key=hashlib.sha256((kind+':'+code).encode()).hexdigest()[:24]
     if not re.fullmatch('[a-zA-Z0-9_-]{11,20}',code):return False
     with closing(db()) as c:
         prior=c.execute('SELECT hidden,duration FROM posts WHERE id=?',(key,)).fetchone()
-        if prior and kind=='youtube' and prior[1] is None and (ROOT/(key+'.webp')).exists():return False
-        if prior and (prior[0] or prior[1] and (ROOT/(key+'.mp4')).exists()):return False
+        if prior and (prior[0] or prior[1] and (ROOT/(key+'.mp4')).is_file() and (ROOT/(key+'.webp')).is_file()):return False
     if shutil.disk_usage(ROOT).free<int(os.getenv('DISK_RESERVE_MB','2048'))*1024*1024:raise OSError('insufficient disk')
     with tempfile.TemporaryDirectory(dir=ROOT) as tmp:
         folder=Path(tmp)
         src=folder/'input.mp4'
-        try:
-            if seed:shutil.copyfile(seed,src)
-            else:extract(url,src)
-            with ENCODER:w,h,duration=prepare(src,folder)
-        except (subprocess.SubprocessError,FileNotFoundError,ValueError):
-            if kind!='youtube' or seed:raise
-            w,h,duration=embed_cover(code,folder)
-            print('YouTube oEmbed verified',code,flush=True)
+        if seed:shutil.copyfile(seed,src)
+        else:extract(url,src)
+        with ENCODER:w,h,duration=prepare(src,folder)
         with closing(db()) as c:
             c.execute('BEGIN IMMEDIATE')
             if c.execute('SELECT 1 FROM posts WHERE id=? AND hidden=1',(key,)).fetchone():return False
             os.replace(folder/'cover.webp',ROOT/(key+'.webp'))
-            if duration:os.replace(folder/'ready.mp4',ROOT/(key+'.mp4'))
+            os.replace(folder/'ready.mp4',ROOT/(key+'.mp4'))
             c.execute('''INSERT INTO posts(id,url,source,published,caption,reactions,w,h,duration)
                          VALUES(?,?,?,?,?,0,?,?,?) ON CONFLICT(id) DO UPDATE SET
                          duration=excluded.duration,w=excluded.w,h=excluded.h,caption=excluded.caption''',
